@@ -5,8 +5,8 @@
 - Repository : `ELMANDOURIHAMZA/Fraude-detection`
 - Branche de travail : `claude/fraud-detection-implementation`
 - Date de l'audit : 27 novembre 2026
-- Méthode : lecture incrémentale par chunks avec pandas, sans modification des CSV originaux.
-- Source : les deux objets Git LFS du repository, transférés depuis le runner GitHub Actions puis vérifiés localement.
+- Méthode : parcours séquentiel ligne par ligne avec `csv.DictReader` (bibliothèque standard Python), calcul SHA-256 par blocs de 8 MiB ; aucun chargement global en mémoire et aucune modification des CSV originaux.
+- Source : objets Git LFS du repository récupérés par `actions/checkout@v4` (`lfs: true`) dans GitHub Actions ; les tailles et SHA-256 ont été contrôlés dans le runner.
 
 ## 1. Vérification d'intégrité des fichiers
 
@@ -112,9 +112,13 @@ Time,V1,V2,V3,V4,V5,V6,V7,V8,V9,V10,V11,V12,V13,V14,V15,V16,V17,V18,V19,V20,V21,
 
 ## 4. Méthode de calcul et limites de cet audit
 
-Les deux fichiers ont été ouverts depuis les octets extraits des artefacts GitHub Actions. Les tailles et SHA-256 ont été revérifiés dans l'environnement de travail.
+Les deux fichiers complets ont été présents dans l'espace de travail du runner GitHub Actions pendant l'exécution du workflow. Le checkout était configuré avec `lfs: true`; le journal confirme `git-lfs/3.8.1`, la liste `git lfs ls-files -s`, les tailles locales exactes et l'absence de pointeurs. Le script a ensuite relu les CSV complets.
 
-Les comptages, distributions des labels, valeurs manquantes, types PaySim et résumés numériques ont été calculés sur **toutes les lignes**, avec des chunks de 250 000 lignes pour PaySim et 100 000 lignes pour Credit Card Fraud.
+Le script `scripts/audit_real_datasets.py` utilise `csv.DictReader` et itère sur les enregistrements un par un. Il ne s'agit pas d'un traitement pandas par chunks : chaque ligne est consommée séquentiellement, tandis que le SHA-256 est calculé par blocs de 8 MiB. Les comptages, distributions des labels, valeurs manquantes, types PaySim et résumés numériques couvrent toutes les lignes.
+
+**Traçabilité GitHub Actions :** run `46068668212` (conclusion `success`), job `140740054898`, commit exécuté `ea787f0f7fb908217ecc20550a90c0b7b7ce89d4`. Les étapes de checkout LFS, contrôle d'intégrité et audit sont toutes indiquées comme réussies dans le journal. L'artefact conservé par cette exécution contient uniquement le rapport JSON/Markdown ; les deux CSV bruts n'ont pas été téléversés comme artefact. Il serait donc incorrect d'affirmer qu'ils ont été transférés dans le conteneur de cette session.
+
+**Limite de l'environnement de cette session :** le conteneur isolé utilisé ici dispose de Python 3.13.5 et Git 2.47.3, mais pas de Git LFS ni de Docker. La tentative de connexion Git (`git ls-remote`) échoue avec `Could not resolve host: github.com`. Les objets complets n'ont donc pas été redownloadés ni relus dans ce conteneur ; les statistiques ci-dessus sont justifiées par l'exécution vérifiée du runner GitHub Actions, et non par une nouvelle lecture locale dans cette session.
 
 Les CSV originaux n'ont pas été modifiés.
 
