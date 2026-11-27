@@ -60,6 +60,17 @@ jobs:
       - name: Run streaming audit over both original CSVs
         run: python scripts/audit_real_datasets.py
 
+      - name: Upload the exact original CSV files for direct analysis
+        uses: actions/upload-artifact@v4
+        with:
+          name: fraud-datasets-original
+          path: |
+            data/raw/PS_20174392719_1491204439457_log.csv
+            data/raw/creditcard.csv
+          compression-level: 1
+          if-no-files-found: error
+          retention-days: 1
+
       - name: Upload compact audit report
         if: always()
         uses: actions/upload-artifact@v4
