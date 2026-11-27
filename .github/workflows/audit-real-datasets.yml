@@ -1,0 +1,70 @@
+name: Audit real Git LFS datasets
+
+on:
+  push:
+    branches:
+      - claude/fraud-detection-implementation
+    paths:
+      - ".github/workflows/audit-real-datasets.yml"
+      - "scripts/audit_real_datasets.py"
+      - ".gitattributes"
+      - "data/raw/**"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: real-dataset-audit-\${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  audit:
+    name: Download LFS objects and audit original CSVs
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout repository and download Git LFS objects
+        uses: actions/checkout@v4
+        with:
+          ref: claude/fraud-detection-implementation
+          lfs: true
+          fetch-depth: 1
+
+      - name: Verify Git LFS content and exact object sizes
+        shell: bash
+        run: |
+          set -euo pipefail
+          git lfs version
+          git lfs ls-files -s
+          python - <<'PY'
+          from pathlib import Path
+          expected = {
+              "data/raw/PS_20174392719_1491204439457_log.csv": 493534783,
+              "data/raw/creditcard.csv": 150828752,
+          }
+          for name, size in expected.items():
+              path = Path(name)
+              if not path.is_file():
+                  raise SystemExit(f"Missing dataset: {name}")
+              actual = path.stat().st_size
+              with path.open("rb") as stream:
+                  prefix = stream.read(80)
+              if prefix.startswith(b"version https://git-lfs.github.com/spec/v1"):
+                  raise SystemExit(f"LFS pointer still present: {name}")
+              if actual != size:
+                  raise SystemExit(f"Size mismatch for {name}: {actual} != {size}")
+              print(f"OK {name}: {actual:,} bytes")
+          PY
+
+      - name: Run streaming audit over both original CSVs
+        run: python scripts/audit_real_datasets.py
+
+      - name: Upload compact audit report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: real-dataset-audit
+          path: reports/data_audit/
+          if-no-files-found: warn
+          retention-days: 14
